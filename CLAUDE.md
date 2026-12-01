@@ -47,7 +47,7 @@ normal Windows. `README.md` is the user-facing manual and is the best descriptio
 - Commit in small steps with clear messages; that's the replacement for the old `.bak` files.
 - Add a line to `CHANGELOG.md` for user-visible changes.
 - CI (`.github/workflows/ci.yml`) runs a syntax check and an offscreen `import storm` on Windows.
+  Importing `storm.py` must stay side-effect free; everything runs from `main()`.
 - `.github/workflows/build.yml` builds `Storm.exe` with PyInstaller on every push to `main`, checks
   that it starts and keeps running, and publishes it as a release (`build-<n>`, marked latest).
-  Ian runs Storm from that exe in his local Storm folder; he doesn't use git.
-  Importing `storm.py` must stay side-effect free; everything runs from `main()`.
+  Ian runs Storm from that exe in the local Storm folder and doesn't use git.
