@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# PyInstaller output (build_exe.bat)
+build/
+dist/
+*.spec
+
+# Personal / runtime files: storm.json holds Ian's own app paths and layout,
+# and Storm creates a fresh one on first run.
+storm.json
+storm.add.json
+storm.add.applied.json
+storm.log
+
+# Machine-specific shortcut (rebuild with make_storm_shortcut.bat)
+Storm.lnk
+
+# Old hand-made backups from before git
+*.bak

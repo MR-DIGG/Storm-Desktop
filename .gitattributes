@@ -1,0 +1,16 @@
+# Normalize text files to LF in the repo; Windows scripts must stay CRLF on checkout.
+* text=auto
+*.py   text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.svg  text eol=lf
+*.txt  text eol=lf
+*.yml  text eol=lf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.vbs  text eol=crlf
+
+# Binary assets
+*.png binary
+*.ico binary
+*.lnk binary
