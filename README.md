@@ -12,10 +12,16 @@ Storm is a desktop shell for Windows 10/11. While it runs, the Windows taskbar a
 
 ## Run it
 
-1. Install **Python 3.10 or newer** from python.org and tick "Add python.exe to PATH".
-2. Double-click **`run_storm.bat`**. The first time, it installs PySide6, the only dependency.
+**The easy way (no Python needed):** GitHub builds **`Storm.exe`** automatically every time the code changes.
 
-`build_exe.bat` packages Storm as a standalone `Storm.exe` if you'd rather not need Python.
+1. Open the repo's **Releases** page and download **`Storm.exe`** from the latest release.
+2. Put it in your Storm folder, next to `storm.json` and the `assets` folder, replacing the old one.
+3. Double-click `Storm.exe`, or use `Storm.lnk` (below).
+
+Storm keeps `storm.json`, `storm.log` and `storm.add.json` next to `Storm.exe`, so your layout carries over when you swap in a new exe. Exit Storm before replacing the exe.
+
+**Running from source:** install **Python 3.10 or newer** from python.org (tick "Add python.exe to PATH"), then double-click **`run_storm.bat`**. The first time, it installs PySide6, the only dependency. `build_exe.bat` builds `dist\Storm.exe` locally the same way GitHub does.
+
 Your existing `storm.json` is upgraded automatically. Your pinned apps and their order carry over to the Hive.
 
 ## Pin Storm to the taskbar
@@ -27,7 +33,7 @@ Use **`Storm.lnk`** in the Storm folder (the hexagon-and-lightning icon):
 - If Storm is **already running**, clicking it again brings up the Hive over your apps. The real taskbar shows whenever a window is maximized, so the pin is a quick way back to your apps.
 - Storm has its own taskbar identity, so it never gets lumped together with your other Python apps (Dusk, Carmel, Cinéma…).
 
-How it works: `Storm.lnk` runs **`Storm.vbs`**, a tiny silent launcher that finds `pythonw.exe` and starts `storm.py`. The icon is `assets\storm.ico`. If the shortcut ever stops working (say you move the Storm folder), double-click **`make_storm_shortcut.bat`** to rebuild it, then pin the new one.
+How it works: `Storm.lnk` starts **`Storm.exe`** when it's in the folder. Without the exe, it runs **`Storm.vbs`**, a tiny silent launcher that finds `pythonw.exe` and starts `storm.py`. The icon is `assets\storm.ico`. If the shortcut ever stops working (say you move the Storm folder), double-click **`make_storm_shortcut.bat`** to rebuild it, then pin the new one.
 
 ## The Hive
 

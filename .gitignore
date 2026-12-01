@@ -19,3 +19,6 @@ Storm.lnk
 
 # Old hand-made backups from before git
 *.bak
+
+# Built exe copied into the Storm folder
+Storm.exe

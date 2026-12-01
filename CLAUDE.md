@@ -38,8 +38,8 @@ normal Windows. `README.md` is the user-facing manual and is the best descriptio
 - `storm.json` holds Ian's real layout and app paths. It's gitignored; Storm creates a default one on first run.
 - Storm rewrites `storm.json` from memory on exit, so hand edits made while it runs are lost.
   To add pins from outside, write `storm.add.json` (see README).
-- `storm.log` and `Storm.lnk` are also gitignored. The old `storm.py.before-*.bak` backups were
-  imported as the first commits (see `CHANGELOG.md`) and deleted; `*.bak` stays ignored.
+- `storm.log`, `Storm.lnk` and `Storm.exe` are also gitignored. The old `storm.py.before-*.bak`
+  backups stay on Ian's PC only; `*.bak` is ignored.
 
 ## Conventions
 - Keep `README.md` up to date when features or controls change.
@@ -47,4 +47,7 @@ normal Windows. `README.md` is the user-facing manual and is the best descriptio
 - Commit in small steps with clear messages; that's the replacement for the old `.bak` files.
 - Add a line to `CHANGELOG.md` for user-visible changes.
 - CI (`.github/workflows/ci.yml`) runs a syntax check and an offscreen `import storm` on Windows.
+- `.github/workflows/build.yml` builds `Storm.exe` with PyInstaller on every push to `main`, checks
+  that it starts and keeps running, and publishes it as a release (`build-<n>`, marked latest).
+  Ian runs Storm from that exe in his local Storm folder; he doesn't use git.
   Importing `storm.py` must stay side-effect free; everything runs from `main()`.

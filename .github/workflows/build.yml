@@ -1,0 +1,57 @@
+name: Build Storm.exe
+
+# Every push to main builds Storm.exe and publishes it as a new release,
+# so the newest exe is always at Releases -> Latest -> Storm.exe.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-exe
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install pyinstaller -r requirements.txt
+      - name: Build Storm.exe
+        run: python -m PyInstaller --noconfirm --noconsole --onefile --name Storm --icon assets/storm.ico storm.py
+      - name: Smoke test (exe starts and keeps running)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\Storm.exe -WorkingDirectory dist -PassThru
+          Start-Sleep -Seconds 20
+          $alive = -not $p.HasExited
+          Get-Process Storm -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          Start-Process -FilePath dist\Storm.exe -ArgumentList '--restore' -Wait
+          if (Test-Path dist\storm.log) { Get-Content dist\storm.log }
+          if (-not $alive) { Write-Error "Storm.exe exited early (code $($p.ExitCode))"; exit 1 }
+          if ((Test-Path dist\storm.log) -and (Select-String -Path dist\storm.log -Pattern 'Traceback' -Quiet)) {
+            Write-Error "Storm.exe logged an error"; exit 1
+          }
+          Write-Host "Storm.exe started and stayed running."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Storm.exe
+          path: dist/Storm.exe
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "build-${{ github.run_number }}"
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          gh release create $tag dist/Storm.exe --target "${{ github.sha }}" --latest `
+            --title "Storm build ${{ github.run_number }}" `
+            --notes "Storm.exe built from commit $sha. Download Storm.exe and put it in your Storm folder (next to storm.json and the assets folder)."

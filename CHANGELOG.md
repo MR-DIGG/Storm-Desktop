@@ -1,8 +1,12 @@
 # Changelog
 
-Before Storm moved to git, its history was kept as `storm.py.before-*.bak` snapshots. Those snapshots
-were imported as this repo's first commits, each dated to when it was taken, so `git log storm.py`
-covers the whole history.
+Before Storm moved to git, its history was kept as `storm.py.before-*.bak` snapshots on Ian's PC.
+The entries below up to 2026-11-01 describe those snapshots; the repo starts from the 2026-11-01 version.
+
+## 2026-12-01
+- **Storm.exe from GitHub:** every push to `main` builds `Storm.exe` and publishes it as the latest
+  release, so Storm runs without Python. `Storm.lnk` and `restore_windows.bat` use `Storm.exe` when
+  it's in the folder.
 
 ## 2026-11-01
 - **Icons, part 2:** extract app icons straight from Win32 at full size, and find Microsoft Store
