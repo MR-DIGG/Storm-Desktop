@@ -4,6 +4,8 @@ Before Storm moved to git, its history was kept as `storm.py.before-*.bak` snaps
 The entries below up to 2026-11-01 describe those snapshots; the repo starts from the 2026-11-01 version.
 
 ## 2026-12-02
+- **Tray icon:** Storm now shows its own icon by the Windows clock while it runs. Click it for the Hive;
+  right-click for Reload Storm and Exit Storm.
 - **Tidier repo:** the helper scripts (`run_storm.bat`, `build_exe.bat`, `restore_windows.bat`,
   `make_storm_shortcut.bat`, `Storm.vbs`) moved into `scripts/`, and the README is shorter.
 
