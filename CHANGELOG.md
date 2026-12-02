@@ -3,6 +3,10 @@
 Before Storm moved to git, its history was kept as `storm.py.before-*.bak` snapshots on Ian's PC.
 The entries below up to 2026-11-01 describe those snapshots; the repo starts from the 2026-11-01 version.
 
+## 2026-12-02
+- **Tidier repo:** the helper scripts (`run_storm.bat`, `build_exe.bat`, `restore_windows.bat`,
+  `make_storm_shortcut.bat`, `Storm.vbs`) moved into `scripts/`, and the README is shorter.
+
 ## 2026-12-01
 - **Storm.exe from GitHub:** every push to `main` builds `Storm.exe` and publishes it as the latest
   release, so Storm runs without Python. `Storm.lnk` and `restore_windows.bat` use `Storm.exe` when

@@ -1,11 +1,11 @@
 ' Storm launcher - starts Storm with no console window.
-' Pin "Storm.lnk" (next to this file) to the taskbar; it runs this script.
+' Pin Storm.lnk (made by make_storm_shortcut.bat) to the taskbar; it runs this script.
 ' If Storm is already running, this brings up the Hive instead.
 Option Explicit
 Dim sh, fso, dir, script, pyw, candidates, c
 Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
-dir = fso.GetParentFolderName(WScript.ScriptFullName)
+dir = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName))   ' the Storm folder (parent of scripts\)
 script = """" & dir & "\storm.py"""
 sh.CurrentDirectory = dir
 
@@ -30,5 +30,5 @@ Else
 End If
 If Err.Number <> 0 Then
   MsgBox "Storm couldn't find Python (pythonw.exe)." & vbCrLf & _
-         "Install Python 3.10+ from python.org, or run run_storm.bat once.", vbExclamation, "Storm"
+         "Install Python 3.10+ from python.org, or run scripts\run_storm.bat once.", vbExclamation, "Storm"
 End If

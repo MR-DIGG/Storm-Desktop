@@ -20,8 +20,9 @@ normal Windows. `README.md` is the user-facing manual and is the best descriptio
   - `Desktop`, `Storm` (top-level controller), `main()`
 - `assets/` — Storm's own icon (`storm.ico`, `storm.png`)
 - `icons/` — PNG icons for Ian's project apps; SVG sources in `icons/src/`
-- `run_storm.bat` (run), `build_exe.bat` (PyInstaller → `dist\Storm.exe`),
-  `restore_windows.bat` (emergency restore), `Storm.vbs` + `make_storm_shortcut.bat` (silent launcher / taskbar pin)
+- `scripts/`: `run_storm.bat` (run), `build_exe.bat` (PyInstaller → `dist\Storm.exe`),
+  `restore_windows.bat` (emergency restore), `Storm.vbs` + `make_storm_shortcut.bat` (silent launcher / taskbar pin).
+  Each one works from the Storm folder above it (`%~dp0..`).
 - `requirements.txt` — just PySide6
 - `LICENSE` (MIT), `CHANGELOG.md`, `.gitattributes` (keeps `.bat`/`.vbs` CRLF), `.github/workflows/ci.yml`
 
@@ -29,7 +30,7 @@ normal Windows. `README.md` is the user-facing manual and is the best descriptio
 - Run: `pythonw storm.py` (or `python storm.py` to see errors). Only one instance runs at a time;
   launching again just summons the Hive.
 - Exit: the ⏻ hexagon, or Ctrl+Alt+Shift+Q.
-- If the taskbar ever stays hidden: `python storm.py --restore` (or `restore_windows.bat`).
+- If the taskbar ever stays hidden: `python storm.py --restore` (or `scripts\restore_windows.bat`).
 - Errors and diagnostics go to `storm.log` next to `storm.py`.
 - Running Storm takes over the screen. Ask Ian before launching it, and make sure he knows how to exit.
 - Quick syntax check without launching: `python -m py_compile storm.py`
