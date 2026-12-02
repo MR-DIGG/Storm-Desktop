@@ -40,6 +40,8 @@ also restores it automatically if Storm crashes.
 - Press **Ctrl+Alt+Space** or push the mouse into the bottom edge of the screen to bring the Hive above your
   windows.
 - **Double-click the center** to see background and tray apps, reopen them or quit them.
+- **Storm's tray icon** sits by the Windows clock while Storm runs (you see it whenever the taskbar is showing).
+  Click it to bring up the Hive; right-click for Reload Storm and Exit Storm.
 
 ### Weather
 - **Live weather** matches the scene to current conditions, checked hourly, including wind direction and the real

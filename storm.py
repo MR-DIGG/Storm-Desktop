@@ -1264,7 +1264,7 @@ from PySide6.QtGui import (QActionGroup, QBrush, QColor, QCursor, QDesktopServic
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QFileDialog,
                                QFileIconProvider, QFrame, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QMenu, QMessageBox, QPushButton, QSlider,
-                               QToolButton, QVBoxLayout, QWidget)
+                               QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 try:
     from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
@@ -4928,6 +4928,8 @@ class Storm:
             self._server.newConnection.connect(self._on_instance_message)
         if not self.cfg["hive"].get("start_menu_imported"):
             QTimer.singleShot(2500, self.import_start_menu)   # first run: every Start Menu program
+        self._tray_icon = None
+        self._make_tray_icon()
         self._guard = QTimer(timeout=self.win.keep_hidden)
         self._guard.start(1500)
         self._edge = QTimer(timeout=self.edge_tick)
@@ -4938,6 +4940,30 @@ class Storm:
         app.screenAdded.connect(lambda _: self._screens_changed())
         app.screenRemoved.connect(lambda _: self._screens_changed())
         app.aboutToQuit.connect(self.restore)
+
+    def _make_tray_icon(self):
+        """Storm's own icon by the Windows clock, so it shows Storm is running whenever the taskbar is visible."""
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        icon = self.app.windowIcon()
+        if icon.isNull():
+            icon = QIcon(bolt_pixmap(64, QColor("#7dd3fc")))
+        t = QSystemTrayIcon(icon, self.app)
+        t.setToolTip("Storm is running")
+        m = QMenu()
+        m.addAction("Show the Hive", self.summon_hive)
+        m.addAction("Reload Storm", self.reload)
+        m.addSeparator()
+        m.addAction("Exit Storm", self.quit)
+        self._tray_menu = m
+        t.setContextMenu(m)
+        t.activated.connect(self._on_tray_icon)
+        t.show()
+        self._tray_icon = t
+
+    def _on_tray_icon(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.summon_hive()
 
     def _on_instance_message(self):
         while self._server.hasPendingConnections():
@@ -5620,6 +5646,8 @@ class Storm:
 
     def quit(self):
         self.save()
+        if self._tray_icon is not None:
+            self._tray_icon.hide()
         self.restore()
         self.overlay.hide()
         self.desktop.hide()
