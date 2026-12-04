@@ -18,6 +18,10 @@ normal Windows. `README.md` is the user-facing manual and is the best descriptio
   - hex grid helpers, `Cell`, `Hive` (the launcher, the biggest class), `HiveOverlay`
   - `StartMenuImporter`, `TrayRow`, `TrayPopup` (background-apps popup)
   - `Desktop`, `Storm` (top-level controller), `main()`
+- `truly_link.py` — connection to Truly (Ian's offline assistant): writes Truly's `connections/storm/truly-connection.toml`
+  and serves 127.0.0.1:47650. Identical copy in MR-DIGG/Storm-Toolkit; change both together. Storm's commands for
+  Truly are `Storm.truly_actions()` / `_t_*` in storm.py; keep their effects honest and the README table current.
+  Changing the command list rewrites the .toml, which switches the connection off until Ian approves it again.
 - `assets/` — Storm's own icon (`storm.ico`, `storm.png`)
 - `icons/` — PNG icons for Ian's project apps; SVG sources in `icons/src/`
 - `scripts/`: `run_storm.bat` (run), `build_exe.bat` (PyInstaller → `dist\Storm.exe`),
