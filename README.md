@@ -52,8 +52,45 @@ also restores it automatically if Storm crashes.
 
 ### Windows integration
 - The real taskbar comes back while any window is maximized and hides again afterwards.
-- Optional start with Windows, and quick access to Start, Run, Explorer, Settings and Task Manager.
+- **Starts with Windows** (on by default; turn it off in the Storm menu under *Start Storm with Windows*), and
+  quick access to Start, Run, Explorer, Settings and Task Manager.
 - Storm covers the primary monitor; other monitors keep the normal desktop.
+
+### Truly
+Truly is Ian's offline assistant. Storm works with her in two ways:
+
+- **Storm opens Truly** a few seconds after it starts, minimized and without taking focus, unless she's already
+  running. Her hexagon in the Hive lights up; click it to bring her window up. Storm looks for `Truly.exe` in a
+  `Truly` folder beside Storm's own folder (`Projects\Truly`); set `truly.path` in `storm.json` if it's elsewhere,
+  or `truly.open_on_start` to `false` to stop this.
+- **Truly can use Storm's commands.** Storm writes `connections\storm\truly-connection.toml` into Truly's folder
+  (with a random secret made on this PC) and answers her on `http://127.0.0.1:47650` while it runs. Ian switches
+  the connection on in Truly's dashboard (Tools → Connected apps). Storm doesn't start for Truly: she uses it only
+  while it's open.
+
+| Command | What it does | Effect |
+|---|---|---|
+| `status` | How Storm is doing: open apps, live weather, the scene, start-with-Windows | looks |
+| `list_apps` | Hive apps by group, and which are open | looks |
+| `list_open_windows` | Every open app window | looks |
+| `get_weather` | The latest real weather for Mukilteo, and what the scene shows | looks |
+| `open_app` (name) | Opens a Hive app, or brings it forward if it's open | adds |
+| `pin_app` (name, target, args) | Adds a new hexagon | adds |
+| `switch_to_app` (name) | Brings an open app to the front | changes |
+| `minimize_app` (name) | Minimizes an app's windows | changes |
+| `show_hive`, `hide_hive` | Brings the Hive up over the windows, or puts it back | changes |
+| `set_weather` (preset) | Switches the scene to a preset (turns live weather off) | changes |
+| `live_weather` (on) | Live weather on or off | changes |
+| `show_controller` (show) | Shows or hides the Storm Controller | changes |
+| `rename_app` (name, new_name) | Renames a hexagon | changes |
+| `start_with_windows` (on) | Start Storm with Windows on or off | changes |
+| `reload_storm` | Reloads settings and redraws the Hive | changes |
+| `exit_storm` | Closes Storm and brings back normal Windows | changes |
+| `close_app` (name) | Asks an app's windows to close | removes |
+| `unpin_app` (name) | Removes a hexagon (the app stays installed) | removes |
+
+Truly runs *looks* and *adds* straight away, asks Ian before *changes* until he says "always", and asks every
+time before *removes*. Storm's connection says it uses the internet, because live weather comes from Open-Meteo.
 
 ## Configuration
 
@@ -71,7 +108,8 @@ Storm saves every change to **`storm.json`** next to the exe. Each Hive entry lo
 | `match_title`, `title_exe` | Match by window title instead (for Python, Java or WSL apps), optionally limited to certain programs |
 | `fallback` | What to launch if `target` doesn't exist |
 
-Other sections: `weather` (`place`, `lat`, `lon`, `units`, `live`) and `storm` (scene settings, including `fps`).
+Other sections: `weather` (`place`, `lat`, `lon`, `units`, `live`), `storm` (scene settings, including `fps`),
+`behavior` (including `start_with_windows`) and `truly` (`open_on_start`, `minimized`, `path`, `connect`).
 
 Storm rewrites `storm.json` when it exits, so edit it from the Storm menu (*Edit storm.json*, then *Reload*).
 To add apps from outside while Storm runs, write them to `storm.add.json` as `{"items": [ ... ]}`; Storm adds them
@@ -95,6 +133,7 @@ Errors are written to `storm.log`. `scripts\run_storm.bat` runs Storm without a 
 | Path | Contents |
 |---|---|
 | `storm.py` | The application |
+| `truly_link.py` | Truly connection helper (same file as in the Storm Toolkit) |
 | `scripts/` | Run, build, restore and shortcut helpers for Windows |
 | `assets/` | Storm's icon |
 | `icons/` | Icons for bundled project-app pins (SVG sources in `icons/src/`) |

@@ -16,7 +16,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Syntax check
-        run: python -m py_compile storm.py
+        run: python -m py_compile storm.py truly_link.py
       - name: Import smoke test (no window, taskbar untouched)
         env:
           QT_QPA_PLATFORM: offscreen

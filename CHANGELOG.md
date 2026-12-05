@@ -3,6 +3,14 @@
 Before Storm moved to git, its history was kept as `storm.py.before-*.bak` snapshots on Ian's PC.
 The entries below up to 2026-11-01 describe those snapshots; the repo starts from the 2026-11-01 version.
 
+## 2026-12-04
+- **Starts with Windows by default.** The Storm menu option still turns it off, and Storm keeps the sign-in entry
+  pointing at wherever Storm.exe now lives.
+- **Opens Truly:** a few seconds after Storm starts it opens Truly (Ian's assistant) minimized, unless she's
+  already running.
+- **Truly connection:** Truly can use 19 Storm commands (open, switch to and close apps; manage Hive pins; change
+  the weather scene). See the Truly section of the README.
+
 ## 2026-12-02
 - **Tray icon:** Storm now shows its own icon by the Windows clock while it runs. Click it for the Hive;
   right-click for Reload Storm and Exit Storm.

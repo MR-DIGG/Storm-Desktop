@@ -34,6 +34,8 @@ import threading
 import traceback
 from pathlib import Path
 
+import truly_link as tl     # Truly (Ian's assistant) connection: stdlib only, shared with the Storm Toolkit
+
 IS_WIN = sys.platform == "win32"
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent
@@ -425,6 +427,11 @@ class Win32:
         if self.ok:
             self.u.ShowWindow(hwnd, self.SW_MINIMIZE)
 
+    def minimize_quietly(self, hwnd):
+        """Minimize without activating anything (SW_SHOWMINNOACTIVE), so whatever Ian is using keeps focus."""
+        if self.ok:
+            self.u.ShowWindow(hwnd, 7)
+
     def close(self, hwnd):
         if self.ok:
             self.u.PostMessageW(hwnd, self.WM_CLOSE, 0, 0)
@@ -808,6 +815,13 @@ DEFAULT_CONFIG = {
         "taskbar_when_maximized": True,   # bring back the real Windows taskbar while any window is maximized
         "ui_scale": "auto",               # "auto" fits Storm to the screen, or a fixed number like 0.8
         "ui_design_height": 1200,         # screens shorter than this (logical px) shrink Storm to fit
+        "start_with_windows": True,       # Storm starts when you sign in to Windows (menu: Start Storm with Windows)
+    },
+    "truly": {
+        "open_on_start": True,    # when Storm starts, it opens Truly (Ian's assistant) minimized, if she isn't open
+        "minimized": True,
+        "path": "",               # Truly.exe; "" = the Truly folder next to Storm's folder (Projects\Truly)
+        "connect": True,          # let Truly use Storm's commands (connections\storm\truly-connection.toml)
     },
 }
 
@@ -4940,6 +4954,13 @@ class Storm:
         app.screenAdded.connect(lambda _: self._screens_changed())
         app.screenRemoved.connect(lambda _: self._screens_changed())
         app.aboutToQuit.connect(self.restore)
+        self._sync_autostart()
+        self.truly_link = None
+        self._truly_pump = None
+        self._setup_truly_link()
+        self._truly_watch = None
+        if self.cfg["truly"].get("open_on_start", True):
+            QTimer.singleShot(3000, self.open_truly)
 
     def _make_tray_icon(self):
         """Storm's own icon by the Windows clock, so it shows Storm is running whenever the taskbar is visible."""
@@ -5597,22 +5618,386 @@ class Storm:
         pyw = Path(sys.executable).with_name("pythonw.exe")
         return f'"{pyw if pyw.exists() else sys.executable}" "{Path(__file__).resolve()}"'
 
-    def autostart_enabled(self) -> bool:
+    def _autostart_value(self) -> str | None:
+        if not IS_WIN:
+            return None
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.RUN_KEY) as k:
-                winreg.QueryValueEx(k, "Storm")
-                return True
+                return str(winreg.QueryValueEx(k, "Storm")[0])
         except OSError:
-            return False
+            return None
+
+    def autostart_enabled(self) -> bool:
+        return self._autostart_value() is not None
+
+    def _sync_autostart(self):
+        """Make Windows' sign-in list match behavior.start_with_windows (on by default), pointing at this copy of
+        Storm, so moving the Storm folder or replacing the exe keeps start-with-Windows working."""
+        if not IS_WIN:
+            return
+        want = bool(self.cfg["behavior"].get("start_with_windows", True))
+        cur = self._autostart_value()
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                if want and cur != self._autostart_cmd():
+                    winreg.SetValueEx(k, "Storm", 0, winreg.REG_SZ, self._autostart_cmd())
+                    log(f"start with Windows: on ({self._autostart_cmd()})")
+                elif not want and cur is not None:
+                    winreg.DeleteValue(k, "Storm")
+                    log("start with Windows: off")
+        except OSError as e:
+            log(f"start with Windows: couldn't update ({e})")
+
+    def set_autostart(self, on: bool):
+        self.cfg["behavior"]["start_with_windows"] = bool(on)
+        self._sync_autostart()
+        self.save()
 
     def toggle_autostart(self):
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-            if self.autostart_enabled():
-                winreg.DeleteValue(k, "Storm")
+        self.set_autostart(not self.autostart_enabled())
+
+    # -- Truly (Ian's assistant) ------------------------------------------------------------
+    def truly_exe(self) -> Path:
+        p = (self.cfg["truly"].get("path") or "").strip()
+        return Path(expand(p)) if p else APP_DIR.parent / "Truly" / "Truly.exe"
+
+    def _truly_pids(self) -> set[int]:
+        exe = str(self.truly_exe()).lower()
+        return {pid for pid, path in self.win.processes().items()
+                if path.lower() == exe or winbase(path) == "truly.exe"}
+
+    def open_truly(self):
+        """Storm's start: open Truly, minimized and without taking focus, unless she's already running."""
+        if not IS_WIN:
+            return
+        exe = self.truly_exe()
+        if not exe.is_file():
+            log(f"Truly: not opened, {exe} wasn't found (set truly.path in storm.json)")
+            return
+        if self._truly_pids():
+            log("Truly: already running")
+            return
+        try:
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 7 if self.cfg["truly"].get("minimized", True) else 1   # SW_SHOWMINNOACTIVE
+            subprocess.Popen([str(exe)], cwd=str(exe.parent), startupinfo=si, close_fds=True,
+                             creationflags=0x08000000)    # CREATE_NO_WINDOW: no console box flashes up
+        except OSError as e:
+            log(f"Truly: couldn't open {exe}: {e}")
+            return
+        log(f"Truly: opened {exe}")
+        if self.cfg["truly"].get("minimized", True):
+            # Truly opens her window from a helper process a few seconds later; minimize it when it shows up.
+            self._truly_seen: dict[int, int] = {}
+            self._truly_left = 120          # x 0.5 s: give her a minute to start
+            self._truly_watch = QTimer(timeout=self._minimize_truly)
+            self._truly_watch.start(500)
+
+    def _minimize_truly(self):
+        self._truly_left -= 1
+        pids = self._truly_pids()
+        for w in self.win.all_windows():
+            if w["pid"] in pids and w["visible"] and not w["tool"] and not w["owned"] and w["w"] > 200:
+                n = self._truly_seen.get(w["hwnd"], 0)
+                if not w["iconic"] and n < 2:          # twice at most: if Ian opens her himself, leave it
+                    self.win.minimize_quietly(w["hwnd"])
+                    self._truly_seen[w["hwnd"]] = n + 1
+                    log(f"Truly: minimized her window ({w['title']})")
+                    self._truly_left = min(self._truly_left, 8)   # then watch 4 s more for a re-show
+                elif w["hwnd"] not in self._truly_seen:
+                    self._truly_seen[w["hwnd"]] = 2
+        if self._truly_left <= 0:
+            self._truly_watch.stop()
+            QTimer.singleShot(400, self.poll)
+
+    def _setup_truly_link(self):
+        if not self.cfg["truly"].get("connect", True):
+            return
+        try:
+            folder = str(self.truly_exe().parent) if self.cfg["truly"].get("path") else ""
+            link = tl.Link(
+                "storm", "Storm",
+                "Ian's Windows desktop: the Hive app launcher, open apps, and the live weather scene. "
+                "Truly can open, switch to and close apps, manage Hive pins, and change the weather scene.",
+                47650, self.truly_actions(), app_dir=APP_DIR, maker="Storm Desktop",
+                uses_internet=True,        # live weather comes from Open-Meteo
+                start=None,                # Storm is Ian's desktop: Truly uses it only while it's running
+                truly_dir=folder, on_quit=self._truly_quit, log=log)
+            if link.install() and link.serve():
+                self.truly_link = link
+                self._truly_pump = QTimer(timeout=link.pump)
+                self._truly_pump.start(40)
+        except Exception as e:
+            log(f"Truly connection failed: {e!r}")
+
+    def _truly_quit(self, reason: str):
+        return False, "Storm is Ian's desktop, so it stays open. If Ian asks to close it, use exit_storm."
+
+    # The commands Truly may use. Effects: look = reads only; make = adds something new; change = alters
+    # something that exists (including what's on screen); remove = closes, removes or unpins something.
+    def truly_actions(self) -> list:
+        A, Arg = tl.Action, tl.Arg
+        app = {"name": Arg("text", True, "the app's name as it shows in the Hive, e.g. \"Media Maker\"")}
+        presets = ", ".join(STORM_PRESETS)
+        return [
+            A("status", "Says how Storm is doing: open apps, live weather, the scene, and start-with-Windows.",
+              "look", self._t_status, timeout_s=5),
+            A("list_apps", "Lists the apps pinned in the Hive, by group, and which are open right now.",
+              "look", self._t_list_apps, timeout_s=5),
+            A("list_open_windows", "Lists every open app window Storm can see, with its program.",
+              "look", self._t_list_windows, timeout_s=5),
+            A("get_weather", "Gives the latest real weather Storm has for Mukilteo, and what the scene shows.",
+              "look", self._t_weather, timeout_s=5),
+            A("open_app", "Opens an app from the Hive (a new window if it's already open and new_window is yes).",
+              "make", self._t_open, {**app, "new_window": Arg("yes_no", False, "open another window even if "
+                                                               "it's already open", False)}),
+            A("switch_to_app", "Brings an open app's window to the front.", "change", self._t_switch, dict(app)),
+            A("minimize_app", "Minimizes an open app's windows.", "change", self._t_minimize, dict(app)),
+            A("close_app", "Asks an app's windows to close, like middle-clicking its hexagon. The app may ask "
+              "to save first; unsaved work could be lost if it doesn't.", "remove", self._t_close, dict(app)),
+            A("show_hive", "Brings the Hive up over Ian's windows.", "change", self._t_show_hive, timeout_s=5),
+            A("hide_hive", "Puts the Hive back behind Ian's windows.", "change", self._t_hide_hive, timeout_s=5),
+            A("set_weather", "Changes the desktop weather scene to a preset. This turns live weather off.",
+              "change", self._t_set_weather, {"preset": Arg("text", True, f"one of: {presets}")}),
+            A("live_weather", "Turns live weather on or off (on: the scene follows the real weather, checked "
+              "hourly online).", "change", self._t_live, {"on": Arg("yes_no", True, "yes for live weather")}),
+            A("show_controller", "Shows or hides the Storm Controller weather panel.", "change",
+              self._t_controller, {"show": Arg("yes_no", True, "yes to show it, no to hide it")}),
+            A("pin_app", "Adds a new app hexagon to the Hive.", "make", self._t_pin,
+              {"name": Arg("text", True, "the name to show under the hexagon"),
+               "target": Arg("text", True, "the program's full path, e.g. C:/Program Files/App/App.exe "
+                                           "(or a file, folder or web address)"),
+               "args": Arg("text", False, "command-line arguments, if the app needs any")}),
+            A("rename_app", "Renames an app's hexagon in the Hive.", "change", self._t_rename,
+              {**app, "new_name": Arg("text", True, "the new name")}),
+            A("unpin_app", "Removes an app's hexagon from the Hive (the app itself stays installed).",
+              "remove", self._t_unpin, dict(app)),
+            A("start_with_windows", "Turns starting Storm when Ian signs in to Windows on or off.", "change",
+              self._t_autostart, {"on": Arg("yes_no", True, "yes to start Storm with Windows")}, timeout_s=5),
+            A("reload_storm", "Reloads Storm's settings and redraws the Hive.", "change", self._t_reload),
+            A("exit_storm", "Closes Storm and gives Ian the normal Windows taskbar and desktop back. Truly "
+              "can't start Storm again; Ian opens it himself.", "change", self._t_exit, timeout_s=5),
+        ]
+
+    # helpers
+    def _t_find(self, name: str) -> dict:
+        apps = self.hive.flat_apps()
+        n = name.strip().lower()
+        for test in (lambda a: a == n, lambda a: a.startswith(n), lambda a: n in a):
+            hits = [it for it in apps if test((it.get("name") or "").lower())]
+            if len(hits) == 1:
+                return hits[0]
+            if len(hits) > 1:
+                exact = [it for it in hits if (it.get("name") or "").lower() == n]
+                if exact:
+                    return exact[0]
+                raise tl.Failed(f"more than one app matches '{name}': " +
+                                ", ".join(it.get("name", "?") for it in hits[:8]))
+        raise tl.Failed(f"there's no app called '{name}' in the Hive (list_apps shows them all)")
+
+    def _t_windows_of(self, it: dict) -> list[tuple[int, str]]:
+        self.poll()
+        hs, ts = self.hive.state.get(id(it), ([], []))
+        return list(zip(hs, ts))
+
+    def _t_group_of(self, it: dict) -> str:
+        g = self.hive.container_of(it)
+        return g.get("name", "Group") if isinstance(g, dict) else ""
+
+    # look
+    def _t_status(self, a):
+        self.poll()
+        apps = self.hive.flat_apps()
+        open_apps = [it.get("name", "?") for it in apps if self.hive.state.get(id(it), ([], []))[0]]
+        st = self.cfg["storm"]
+        live = self.cfg["weather"]["live"]
+        c = self.desktop.controller
+        lines = [
+            f"Storm is running. {len(apps)} apps are pinned in the Hive; open now: "
+            f"{', '.join(open_apps) if open_apps else 'none of them'}.",
+            f"Live weather is {'on' if live else 'off'}; the scene shows {self._t_scene(st)}.",
+            f"The Hive is {'up over the windows' if self.overlay.isVisible() else 'on the desktop'}; "
+            f"the Storm Controller is {'showing' if (c.isVisible() or c.chip.isVisible()) else 'hidden'}.",
+            f"Start with Windows is {'on' if self.autostart_enabled() else 'off'}.",
+        ]
+        return f"Storm is running; {len(open_apps)} Hive apps open", "\n".join(lines)
+
+    @staticmethod
+    def _t_scene(st: dict) -> str:
+        amt = float(st.get("rain", 0))
+        what = "no precipitation" if amt < 0.05 else \
+            f"{'light' if amt < 0.35 else 'heavy' if amt > 0.7 else 'steady'} {st.get('precip', 'rain')}"
+        bits = [what, f"{round(float(st.get('clouds', 0)) * 100)}% clouds"]
+        if float(st.get("lightning", 0)) > 0.05:
+            bits.append("lightning")
+        if float(st.get("fog", 0)) > 0.5:
+            bits.append("fog")
+        return f"a {st.get('sky', 'auto')} sky with " + ", ".join(bits)
+
+    def _t_list_apps(self, a):
+        self.poll()
+        lines = []
+        for it in self.hive.items():
+            if is_group(it):
+                lines.append(f"Group \"{it.get('name', 'Group')}\":")
+                for sub in it.get("items", []):
+                    lines.append("  " + self._t_app_line(sub))
             else:
-                winreg.SetValueEx(k, "Storm", 0, winreg.REG_SZ, self._autostart_cmd())
+                lines.append(self._t_app_line(it))
+        n = len(self.hive.flat_apps())
+        return f"{n} apps in the Hive", "\n".join(lines) or "The Hive is empty."
+
+    def _t_app_line(self, it: dict) -> str:
+        hs, ts = self.hive.state.get(id(it), ([], []))
+        state = f"open ({len(hs)} window{'s' if len(hs) != 1 else ''}: {'; '.join(t[:60] for t in ts[:3])})" \
+            if hs else "closed"
+        return f"{it.get('name', '?')} - {state} - {it.get('target', '')}"
+
+    def _t_list_windows(self, a):
+        wins = self.win.list_windows(self._ours())
+        lines = []
+        for h, title in wins:
+            exe = winbase(self._exe_cache.get(h) or self.win.exe_path(h) or "")
+            flags = " (minimized)" if self.win.is_minimized(h) else ""
+            lines.append(f"{title[:80]} - {exe or '?'}{flags}")
+        return f"{len(wins)} windows open", "\n".join(lines) or "No app windows are open."
+
+    def _t_weather(self, a):
+        w = self.cfg["weather"]
+        last = w.get("last")
+        scene = f"The desktop scene shows {self._t_scene(self.cfg['storm'])} (live weather {'on' if w['live'] else 'off'})."
+        if not last:
+            return "No weather reading yet", "Storm hasn't got a weather reading yet. " + scene
+        when = QDateTime.fromString(last.get("fetched", ""), Qt.ISODate)
+        u = last.get("unit", "°F")
+        txt = (f"{w.get('place', 'Mukilteo, WA')}: {round(last['temp'])}{u}, {last['desc']}, wind "
+               f"{round(last.get('wind_mph', 0))} mph from the {last.get('wind_compass', '?')}. "
+               f"Checked {when.toString('h:mm AP, ddd MMM d') if when.isValid() else 'at an unknown time'}. ")
+        return f"{round(last['temp'])}{u}, {last['desc']}", txt + scene
+
+    # make / change / remove
+    def _t_open(self, a):
+        it = self._t_find(a["name"])
+        wins = self._t_windows_of(it)
+        if wins and not a.get("new_window"):
+            self.focus_window(wins[0][0])
+            return f"{it['name']} was already open", f"{it['name']} was already open; brought it to the front."
+        self.launch_item(it)
+        return f"Opened {it['name']}", f"Opened {it['name']} ({it.get('target', '')})."
+
+    def _t_switch(self, a):
+        it = self._t_find(a["name"])
+        wins = self._t_windows_of(it)
+        if not wins:
+            raise tl.Failed(f"{it['name']} isn't open (open_app opens it)")
+        self.dismiss_hive()
+        self.focus_window(wins[0][0])
+        return f"Switched to {it['name']}", f"Brought {it['name']} to the front ({wins[0][1]})."
+
+    def _t_minimize(self, a):
+        it = self._t_find(a["name"])
+        wins = self._t_windows_of(it)
+        if not wins:
+            raise tl.Failed(f"{it['name']} isn't open")
+        for h, _ in wins:
+            self.win.minimize(h)
+        QTimer.singleShot(150, self.poll)
+        return f"Minimized {it['name']}", f"Minimized {len(wins)} {it['name']} window(s). switch_to_app brings it back."
+
+    def _t_close(self, a):
+        it = self._t_find(a["name"])
+        wins = self._t_windows_of(it)
+        if not wins:
+            return f"{it['name']} wasn't open", f"{it['name']} wasn't open, so nothing was closed."
+        for h, _ in wins:
+            self.win.close(h)
+        QTimer.singleShot(400, self.poll)
+        return (f"Asked {it['name']} to close",
+                f"Asked {len(wins)} {it['name']} window(s) to close: {'; '.join(t for _, t in wins)[:300]}. "
+                "If the app asks about saving, Ian answers it. open_app opens it again.")
+
+    def _t_show_hive(self, a):
+        self.summon_hive()
+        return "Brought up the Hive", "The Hive is up over Ian's windows. hide_hive puts it back."
+
+    def _t_hide_hive(self, a):
+        self.dismiss_hive()
+        return "Put the Hive away", "The Hive is back on the desktop behind the windows."
+
+    def _t_set_weather(self, a):
+        want = a["preset"].strip().lower()
+        name = next((n for n in STORM_PRESETS if n.lower() == want), None) or \
+            next((n for n in STORM_PRESETS if want in n.lower()), None)
+        if not name:
+            raise tl.Failed(f"there's no '{a['preset']}' preset; the presets are {', '.join(STORM_PRESETS)}")
+        was_live = self.cfg["weather"]["live"]
+        self.desktop.controller.apply_preset(name)
+        self.save_soon()
+        tail = " Live weather is now off (live_weather turns it back on)." if was_live else ""
+        return f"Weather scene: {name}", f"The desktop now shows {name}.{tail}"
+
+    def _t_live(self, a):
+        self.set_live(bool(a["on"]))
+        return (f"Live weather {'on' if a['on'] else 'off'}",
+                "The scene now follows the real weather in Mukilteo, checked hourly." if a["on"] else
+                "Live weather is off; the scene stays as it is now.")
+
+    def _t_controller(self, a):
+        self.set_controller_visible(bool(a["show"]))
+        return f"Storm Controller {'shown' if a['show'] else 'hidden'}", \
+            f"The Storm Controller is now {'showing' if a['show'] else 'hidden'}."
+
+    def _t_pin(self, a):
+        name, target = a["name"].strip(), a["target"].strip().strip('"')
+        if any((it.get("name") or "").lower() == name.lower() for it in self.hive.flat_apps()):
+            raise tl.Failed(f"there's already an app called '{name}' in the Hive")
+        looks_like_path = bool(re.match(r"^[a-zA-Z]:[\\/]|^\\\\", target))
+        if looks_like_path and not Path(expand(target)).exists():
+            raise tl.Failed(f"{target} doesn't exist on this PC")
+        item = {"name": name, "target": target.replace("/", "\\") if looks_like_path else target, "icon": ""}
+        if a.get("args"):
+            item["args"] = a["args"]
+        if looks_like_path and target.lower().endswith(".exe"):
+            item["match"] = [winbase(target.replace("/", "\\"))]
+            item["cwd"] = str(Path(target).parent)
+        self.pin_to_hive(item)
+        return f"Pinned {name}", f"Added {name} to the Hive ({item['target']}). unpin_app removes it."
+
+    def _t_rename(self, a):
+        it = self._t_find(a["name"])
+        new = a["new_name"].strip()
+        if not new:
+            raise tl.Failed("the new name is empty")
+        old = it.get("name", "")
+        it["name"] = new
+        self.hive.rebuild()
+        self.save()
+        return f"Renamed {old} to {new}", f"Renamed the {old} hexagon to {new}. rename_app can change it back."
+
+    def _t_unpin(self, a):
+        it = self._t_find(a["name"])
+        group = self._t_group_of(it)
+        self.unpin(it)
+        how = f"pin_app with name \"{it.get('name')}\" and target \"{it.get('target', '')}\""
+        return (f"Unpinned {it.get('name')}",
+                f"Removed {it.get('name')} from the Hive{f' (it was in the group {group})' if group else ''}. "
+                f"The app is still installed. To put it back: {how}.")
+
+    def _t_autostart(self, a):
+        self.set_autostart(bool(a["on"]))
+        return f"Start with Windows {'on' if a['on'] else 'off'}", \
+            f"Storm will {'now' if a['on'] else 'no longer'} start when Ian signs in to Windows."
+
+    def _t_reload(self, a):
+        QTimer.singleShot(50, self.reload)
+        return "Reloading Storm", "Storm is reloading its settings and redrawing the Hive."
+
+    def _t_exit(self, a):
+        QTimer.singleShot(600, self.quit)
+        return "Closing Storm", "Storm is closing and the normal Windows taskbar and desktop are coming back."
 
     # -- lifecycle --------------------------------------------------------------------------
     def save_soon(self):
@@ -5646,6 +6031,8 @@ class Storm:
 
     def quit(self):
         self.save()
+        if self.truly_link is not None:
+            self.truly_link.stop()
         if self._tray_icon is not None:
             self._tray_icon.hide()
         self.restore()
