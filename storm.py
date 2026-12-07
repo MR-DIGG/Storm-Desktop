@@ -40,6 +40,7 @@ IS_WIN = sys.platform == "win32"
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "storm.json"
+LAST_GOOD_PATH = APP_DIR / "storm.last-good.json"
 # Pin inbox: apps listed here ({"items": [...]}, same shape as hive.items) are added to the Hive the next time
 # Storm loads its config (start or Reload). Lets other tools add pins safely even while Storm is running,
 # since Storm rewrites storm.json from memory on exit. Items whose name is already pinned are skipped.
@@ -839,8 +840,19 @@ def load_config() -> dict:
         try:
             data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception as e:
-            log(f"storm.json unreadable ({e}); using defaults")
-            shutil.copy(CONFIG_PATH, CONFIG_PATH.with_suffix(".broken.json"))
+            try:
+                shutil.copy(CONFIG_PATH, CONFIG_PATH.with_suffix(".broken.json"))
+            except OSError:
+                pass
+            data = _read_last_good()
+            if data:
+                log(f"storm.json unreadable ({e}); using the backup copy {LAST_GOOD_PATH.name}")
+            else:
+                log(f"storm.json unreadable ({e}); using defaults")
+    elif LAST_GOOD_PATH.exists():
+        data = _read_last_good()
+        if data:
+            log(f"storm.json missing; using the backup copy {LAST_GOOD_PATH.name}")
     # drop settings from older versions that no longer exist
     for old in ("icons", "dock", "clock"):
         legacy = data.pop(old, None)
@@ -891,9 +903,35 @@ def _apply_pin_inbox(cfg: dict):
 
 
 
+def _read_last_good() -> dict:
+    try:
+        data = json.loads(LAST_GOOD_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_synced(path: Path, text: str):
+    """Write text and force it onto the disk, so a power cut can't leave an empty file."""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def save_config(cfg: dict):
+    text = json.dumps(cfg, indent=2, ensure_ascii=False)
+    # Keep the last good storm.json as a backup that load_config falls back to.
+    try:
+        old = CONFIG_PATH.read_text(encoding="utf-8")
+        if old != text and isinstance(json.loads(old), dict):
+            tmp_good = LAST_GOOD_PATH.with_name(LAST_GOOD_PATH.name + ".tmp")
+            _write_synced(tmp_good, old)
+            os.replace(tmp_good, LAST_GOOD_PATH)
+    except Exception:
+        pass
     tmp = CONFIG_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write_synced(tmp, text)
     os.replace(tmp, CONFIG_PATH)
 
 

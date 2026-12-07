@@ -3,6 +3,10 @@
 Before Storm moved to git, its history was kept as `storm.py.before-*.bak` snapshots on Ian's PC.
 The entries below up to 2026-11-01 describe those snapshots; the repo starts from the 2026-11-01 version.
 
+## 2026-12-07
+- **Safer saving:** a sudden shutdown can no longer wipe your Hive layout. Storm forces `storm.json` onto the disk
+  when it saves and keeps the previous version as `storm.last-good.json`, which it loads if `storm.json` is damaged.
+
 ## 2026-12-04
 - **Starts with Windows by default.** The Storm menu option still turns it off, and Storm keeps the sign-in entry
   pointing at wherever Storm.exe now lives.
