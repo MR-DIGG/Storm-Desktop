@@ -13,6 +13,7 @@ storm.json
 storm.last-good.json
 storm.broken.json
 storm.tmp
+layouts/
 storm.add.json
 storm.add.applied.json
 storm.log
