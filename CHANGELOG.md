@@ -4,6 +4,8 @@ Before Storm moved to git, its history was kept as `storm.py.before-*.bak` snaps
 The entries below up to 2026-11-01 describe those snapshots; the repo starts from the 2026-11-01 version.
 
 ## 2026-12-07
+- **Saved layouts:** save the Hive under a name and load it back from *Layouts* in the tray menu or the Hive
+  menu. Loading one keeps your previous layout as *Undo last load*.
 - **Safer saving:** a sudden shutdown can no longer wipe your Hive layout. Storm forces `storm.json` onto the disk
   when it saves and keeps the previous version as `storm.last-good.json`, which it loads if `storm.json` is damaged.
 

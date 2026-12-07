@@ -41,7 +41,10 @@ also restores it automatically if Storm crashes.
   windows.
 - **Double-click the center** to see background and tray apps, reopen them or quit them.
 - **Storm's tray icon** sits by the Windows clock while Storm runs (you see it whenever the taskbar is showing).
-  Click it to bring up the Hive; right-click for Reload Storm and Exit Storm.
+  Click it to bring up the Hive; right-click for Layouts, Reload Storm and Exit Storm.
+- **Saved layouts:** *Layouts* (in the tray icon's menu, or *Storm menu → Hive → Layouts*) saves the whole Hive
+  under a name and loads it back later. Loading keeps the layout you had as *Undo last load*. Layouts are files in
+  the `layouts` folder next to Storm.exe; *Open layouts folder* shows them.
 
 ### Weather
 - **Live weather** matches the scene to current conditions, checked hourly, including wind direction and the real

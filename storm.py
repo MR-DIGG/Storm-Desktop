@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -41,6 +42,7 @@ FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "storm.json"
 LAST_GOOD_PATH = APP_DIR / "storm.last-good.json"
+LAYOUTS_DIR = APP_DIR / "layouts"          # saved Hive layouts, one .json per name
 # Pin inbox: apps listed here ({"items": [...]}, same shape as hive.items) are added to the Hive the next time
 # Storm loads its config (start or Reload). Lets other tools add pins safely even while Storm is running,
 # since Storm rewrites storm.json from memory on exit. Items whose name is already pinned are skipped.
@@ -933,6 +935,44 @@ def save_config(cfg: dict):
     tmp = CONFIG_PATH.with_suffix(".tmp")
     _write_synced(tmp, text)
     os.replace(tmp, CONFIG_PATH)
+
+
+LAYOUT_KEYS = ("items", "cell", "exit_hex")   # the parts of cfg["hive"] a saved layout holds
+UNDO_LAYOUT = "Before last load"
+
+
+def layout_names() -> list:
+    try:
+        return sorted((f.stem for f in LAYOUTS_DIR.glob("*.json") if f.stem != UNDO_LAYOUT), key=str.lower)
+    except OSError:
+        return []
+
+
+def _layout_path(name: str) -> Path:
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip().strip(".")
+    return LAYOUTS_DIR / f"{safe or 'Layout'}.json"
+
+
+def save_layout(name: str, hive: dict) -> Path:
+    LAYOUTS_DIR.mkdir(exist_ok=True)
+    path = _layout_path(name)
+    data = {"storm_layout": 1, "saved": time.strftime("%Y-%m-%d %H:%M"),
+            "hive": {k: hive[k] for k in LAYOUT_KEYS if k in hive}}
+    tmp = path.with_name(path.name + ".tmp")
+    _write_synced(tmp, json.dumps(data, indent=2, ensure_ascii=False))
+    os.replace(tmp, path)
+    return path
+
+
+def read_layout(name: str) -> dict | None:
+    try:
+        data = json.loads(_layout_path(name).read_text(encoding="utf-8"))
+        hive = data.get("hive") if isinstance(data, dict) else None
+        if isinstance(hive, dict) and isinstance(hive.get("items"), list):
+            return hive
+    except Exception as e:
+        log(f"layout {name!r} unreadable ({e})")
+    return None
 
 
 def log(text: str):
@@ -5011,6 +5051,7 @@ class Storm:
         t.setToolTip("Storm is running")
         m = QMenu()
         m.addAction("Show the Hive", self.summon_hive)
+        m.addMenu(self.build_layout_menu(m))
         m.addAction("Reload Storm", self.reload)
         m.addSeparator()
         m.addAction("Exit Storm", self.quit)
@@ -5476,6 +5517,73 @@ class Storm:
         self.hive.play_spawn()
         self.save()
 
+    # -- saved layouts ----------------------------------------------------------------------
+    def build_layout_menu(self, parent) -> QMenu:
+        m = QMenu("Layouts", parent)
+        m.aboutToShow.connect(lambda: self._fill_layout_menu(m))
+        self._fill_layout_menu(m)
+        return m
+
+    def _fill_layout_menu(self, m: QMenu):
+        m.clear()
+        m.addAction("Save current layout…", self.save_layout_dialog)
+        names = layout_names()
+        if names:
+            m.addSeparator()
+            for name in names:
+                sub = m.addMenu(name)
+                sub.addAction("Load this layout", lambda n=name: self.load_layout(n))
+                sub.addAction("Save current layout over it", lambda n=name: self.save_layout_as(n))
+        if _layout_path(UNDO_LAYOUT).exists():
+            m.addSeparator()
+            m.addAction("Undo last load", lambda: self.load_layout(UNDO_LAYOUT, keep_undo=False))
+        m.addSeparator()
+        m.addAction("Open layouts folder", self._open_layouts_folder)
+
+    def save_layout_dialog(self):
+        name, ok = QInputDialog.getText(None, "Save layout", "Name for this layout:",
+                                        text=time.strftime("Layout %Y-%m-%d"))
+        if ok and name.strip():
+            self.save_layout_as(name.strip())
+
+    def save_layout_as(self, name: str):
+        try:
+            path = save_layout(name, self.cfg["hive"])
+        except OSError as e:
+            log(f"couldn't save layout {name!r}: {e}")
+            QMessageBox.warning(None, "Storm", f"Couldn't save the layout:\n{e}")
+            return
+        log(f"saved layout {path.stem!r}")
+        self.hive.flash("Layout saved", path.stem, 5)
+
+    def load_layout(self, name: str, keep_undo: bool = True):
+        hive = read_layout(name)
+        if hive is None:
+            QMessageBox.warning(None, "Storm", f"Couldn't read the layout “{name}”.")
+            return
+        if keep_undo:
+            try:
+                save_layout(UNDO_LAYOUT, self.cfg["hive"])
+            except OSError as e:
+                log(f"couldn't keep the current layout before loading: {e}")
+        for k in LAYOUT_KEYS:
+            if k in hive:
+                self.cfg["hive"][k] = json.loads(json.dumps(hive[k]))
+        self.cfg["hive"]["start_menu_imported"] = True
+        self.hive._pix.clear()
+        self.hive.rebuild()
+        self.hive.play_spawn()
+        self.save()
+        log(f"loaded layout {name!r}")
+        self.hive.flash("Layout loaded", name, 5)
+
+    def _open_layouts_folder(self):
+        try:
+            LAYOUTS_DIR.mkdir(exist_ok=True)
+        except OSError:
+            pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(LAYOUTS_DIR)))
+
     # -- weather ----------------------------------------------------------------------------
     def set_live(self, on: bool):
         self.cfg["weather"]["live"] = bool(on)
@@ -5552,6 +5660,7 @@ class Storm:
             a.setChecked(int(self.cfg["hive"]["cell"]) == s)
         hv.addAction("Import Start Menu programs (adds new ones)", self.import_start_menu)
         hv.addAction("Re-import Windows taskbar pins", self.reimport_pins)
+        hv.addMenu(self.build_layout_menu(hv))
         hv.addAction("New empty group", lambda: (self.hive.place_new({"type": "group", "name": "Group", "items": []}),
                                                  self.hive.rebuild(), self.save()))
         m.addMenu(self.build_scale_menu(m))
