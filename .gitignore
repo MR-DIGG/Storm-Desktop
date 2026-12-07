@@ -10,6 +10,9 @@ dist/
 # Personal / runtime files: storm.json holds Ian's own app paths and layout,
 # and Storm creates a fresh one on first run.
 storm.json
+storm.last-good.json
+storm.broken.json
+storm.tmp
 storm.add.json
 storm.add.applied.json
 storm.log

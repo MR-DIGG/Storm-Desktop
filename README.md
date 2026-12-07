@@ -115,6 +115,10 @@ Storm rewrites `storm.json` when it exits, so edit it from the Storm menu (*Edit
 To add apps from outside while Storm runs, write them to `storm.add.json` as `{"items": [ ... ]}`; Storm adds them
 on the next start or reload.
 
+Storm writes `storm.json` straight to disk on every save and keeps the version before it as
+`storm.last-good.json`. If `storm.json` is ever empty or damaged (for example after a power cut), Storm loads
+`storm.last-good.json` instead of starting with a fresh layout, and keeps the damaged file as `storm.broken.json`.
+
 ## Build from source
 
 Requires Windows and Python 3.10 or newer.
