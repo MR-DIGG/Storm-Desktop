@@ -62,6 +62,7 @@ jobs:
         with:
           name: Storm.exe
           path: dist/Storm.exe
+          retention-days: 3
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         shell: pwsh
